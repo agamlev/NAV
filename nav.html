@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>HSI Nav</title>
+  <style>
+    :root{
+      --bg:#0b0d10;
+      --panel:#0f1318;
+      --frame:#171b21;
+      --ink:#e8eef7;
+      --muted:#9aa6b2;
+      --tick:#dfe7f2;
+      --accent:#ffd44a;   /* bearing */
+      --course:#ff4d4d;   /* course ref */
+      --cdi:#ffffff;      /* deviation needle */
+      --good:#45d483;
+      --bad:#ff5a6b;
+      --shadow: rgba(0,0,0,.55);
+    }
+    *{ box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+    body{
+      margin:0;
+      background: radial-gradient(1200px 900px at 50% 30%, #101621 0%, var(--bg) 55%, #07090b 100%);
+      color:var(--ink);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+
+    .app{
+      min-height: 100svh;
+      display:grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 10px;
+      padding: 10px;
+      padding-top: calc(10px + env(safe-area-inset-top));
+      padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    }
+
+    .topbar{
+      display:grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 8px;
+      align-items:center;
+    }
+    .input{
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.10);
+      color: var(--ink);
+      padding: 12px 12px;
+      border-radius: 12px;
+      font-size: 15px;
+      outline: none;
+    }
+    .btn{
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.12);
+      color: var(--ink);
+      padding: 12px 12px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor:pointer;
+      user-select:none;
+    }
+    .btn.primary{
+      background: rgba(255,212,74,.16);
+      border-color: rgba(255,212,74,.28);
+      color: var(--ink);
+    }
+    .btn.danger{
+      background: rgba(255,90,107,.16);
+      border-color: rgba(255,90,107,.28);
+    }
+
+    .center{
+      display:grid;
+      place-items:center;
+    }
+
+    .instrument{
+      width: min(92vw, 520px);
+      aspect-ratio: 1 / 1;
+      background: linear-gradient(180deg, #11151b 0%, #0b0f14 100%);
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: 0 18px 50px var(--shadow);
+      position: relative;
+      overflow:hidden;
+    }
+    .instrument::before{
+      content:"";
+      position:absolute; inset:0;
+      background:
+        radial-gradient(750px 750px at 50% 50%, rgba(255,255,255,.08) 0%, rgba(255,255,255,0) 55%),
+        linear-gradient(135deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,0) 45%, rgba(255,255,255,.04) 100%);
+      pointer-events:none;
+    }
+
+    .dial{
+      position:absolute; inset: 7%;
+      border-radius: 50%;
+      background:
+        radial-gradient(closest-side, rgba(0,0,0,.65) 0%, rgba(0,0,0,.75) 55%, rgba(0,0,0,.9) 100%);
+      border: 1px solid rgba(255,255,255,.10);
+      box-shadow: inset 0 0 0 10px rgba(0,0,0,.35);
+    }
+
+    svg{ width:100%; height:100%; display:block; }
+    .label{ fill: var(--tick); font-weight: 800; letter-spacing: .5px; }
+    .label.small{ font-size: 12px; opacity:.95; }
+    .label.big{ font-size: 18px; }
+    .tick{ stroke: var(--tick); stroke-linecap: round; }
+    .tick.major{ stroke-width: 3.2; opacity:.95; }
+    .tick.minor{ stroke-width: 1.6; opacity:.65; }
+
+    .bearing{ stroke: var(--accent); fill: var(--accent); }
+    .course{ stroke: var(--course); fill: var(--course); }
+    .cdi{ stroke: var(--cdi); fill: var(--cdi); }
+
+    .lubber{ fill: var(--course); opacity:.95; }
+    .aircraft{ stroke: rgba(255,90,107,.95); stroke-width: 4; stroke-linecap: round; }
+
+    .stats{
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.10);
+      border-radius: 16px;
+      padding: 10px 12px;
+    }
+    .grid{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      align-items: baseline;
+    }
+    .k{ color: var(--muted); font-size: 12px; }
+    .v{ font-size: 16px; font-weight: 800; }
+    .v.muted{ color: var(--muted); font-weight: 700; }
+    .row{
+      display:flex; gap:10px; align-items:center; justify-content:space-between;
+      margin-top:10px;
+    }
+    .pill{
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(0,0,0,.25);
+      max-width: 100%;
+      overflow:hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .status.good{ color: var(--good); border-color: rgba(69,212,131,.35); }
+    .status.bad{ color: var(--bad); border-color: rgba(255,90,107,.35); }
+    .status.warn{ color: var(--accent); border-color: rgba(255,212,74,.35); }
+    .hint{
+      margin-top:8px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    /* knobs (visual only) */
+    .knob{
+      position:absolute;
+      width: 78px; height: 78px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.10), rgba(0,0,0,.55) 55%, rgba(0,0,0,.85) 100%);
+      border: 1px solid rgba(255,255,255,.12);
+      box-shadow: inset 0 0 0 6px rgba(0,0,0,.22), 0 10px 25px rgba(0,0,0,.55);
+      display:grid;
+      place-items:center;
+      pointer-events:none;
+      opacity:.95;
+    }
+    .knob.left{ left: 12px; bottom: 12px; }
+    .knob.right{ right: 12px; bottom: 12px; width: 92px; height: 92px; }
+    .knob svg{ width: 62%; height:62%; opacity:.95; }
+
+    .mini{
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+      text-align:center;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <input id="destInput" class="input" placeholder="יעד: lat,lon או לינק מפות" inputmode="text" autocomplete="off" />
+      <button id="btnSet" class="btn primary">קבע יעד</button>
+      <button id="btnCompass" class="btn">אפשר מצפן</button>
+    </div>
+
+    <div class="center">
+      <div class="instrument" aria-label="HSI">
+        <div class="dial">
+          <svg viewBox="-200 -200 400 400">
+            <!-- rotating compass card -->
+            <g id="card">
+              <!-- outer ring -->
+              <circle r="175" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="2"/>
+              <circle r="145" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="2"/>
+
+              <!-- ticks -->
+              <g id="ticks"></g>
+
+              <!-- labels -->
+              <g id="labels"></g>
+            </g>
+
+            <!-- course + CDI (rotates to course) -->
+            <g id="courseGroup">
+              <!-- course line -->
+              <line class="course" x1="0" y1="-160" x2="0" y2="160" stroke-width="3" opacity=".9"/>
+              <!-- course arrow head -->
+              <polygon class="course" points="0,-170 12,-144 0,-152 -12,-144" opacity=".95"/>
+              <!-- CDI needle group (moves left/right) -->
+              <g id="cdiNeedle">
+                <line class="cdi" x1="0" y1="-150" x2="0" y2="150" stroke-width="4" opacity=".95"/>
+                <!-- dots -->
+                <g opacity=".95">
+                  <circle class="cdi" cx="0" cy="-90" r="3.2"/>
+                  <circle class="cdi" cx="0" cy="-60" r="3.2"/>
+                  <circle class="cdi" cx="0" cy="-30" r="3.2"/>
+                  <circle class="cdi" cx="0" cy="30" r="3.2"/>
+                  <circle class="cdi" cx="0" cy="60" r="3.2"/>
+                  <circle class="cdi" cx="0" cy="90" r="3.2"/>
+                </g>
+              </g>
+            </g>
+
+            <!-- bearing pointer (direct-to) -->
+            <g id="bearingGroup">
+              <line class="bearing" x1="0" y1="140" x2="0" y2="-140" stroke-width="3.5" opacity=".95"/>
+              <polygon class="bearing" points="0,-162 12,-138 0,-146 -12,-138" opacity=".98"/>
+            </g>
+
+            <!-- fixed aircraft symbol + lubber -->
+            <g id="fixed">
+              <polygon class="lubber" points="0,-188 -10,-168 10,-168"/>
+              <line class="aircraft" x1="-18" y1="0" x2="18" y2="0"/>
+              <line class="aircraft" x1="0" y1="-18" x2="0" y2="18"/>
+              <circle cx="0" cy="0" r="5" fill="rgba(255,90,107,.95)"/>
+            </g>
+          </svg>
+        </div>
+
+        <!-- knobs (visual only) -->
+        <div class="knob left">
+          <svg viewBox="0 0 100 100">
+            <polygon points="50,15 62,40 55,40 55,85 45,85 45,40 38,40" fill="rgba(255,212,74,.95)"/>
+          </svg>
+        </div>
+        <div class="knob right">
+          <div style="text-align:center;">
+            <div style="font-size:12px; color: var(--muted); font-weight:800; letter-spacing:.5px;">PUSH</div>
+            <svg viewBox="0 0 100 100" style="margin-top:2px;">
+              <polygon points="50,20 78,70 22,70" fill="rgba(255,90,107,.95)"/>
+              <polygon points="50,32 66,64 34,64" fill="rgba(0,0,0,.55)"/>
+            </svg>
+            <div class="mini">CARD | SET</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="grid">
+        <div>
+          <div class="k">מרחק ליעד</div>
+          <div id="distance" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">כיוון ליעד (BRG)</div>
+          <div id="bearing" class="v muted">--</div>
+        </div>
+
+        <div>
+          <div class="k">כיוון נוכחי (HDG)</div>
+          <div id="heading" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">קו התחלתי (CRS)</div>
+          <div id="course" class="v muted">--</div>
+        </div>
+
+        <div>
+          <div class="k">סטייה מהקו</div>
+          <div id="xtk" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">התקדמות על הקו</div>
+          <div id="along" class="v muted">--</div>
+        </div>
+
+        <div>
+          <div class="k">מהירות GPS</div>
+          <div id="gs" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">מהירות אפקטיבית</div>
+          <div id="es" class="v muted">--</div>
+        </div>
+
+        <div>
+          <div class="k">ETA לפי אפקטיבית</div>
+          <div id="etaEff" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">ETA לפי GPS</div>
+          <div id="etaGs" class="v muted">--</div>
+        </div>
+
+        <div>
+          <div class="k">זמן ניווט</div>
+          <div id="elapsed" class="v muted">--</div>
+        </div>
+        <div>
+          <div class="k">שעה נוכחית</div>
+          <div id="clock" class="v">--</div>
+        </div>
+      </div>
+
+      <div class="row">
+        <button id="btnStart" class="btn primary">התחל ניווט</button>
+        <button id="btnStop" class="btn danger">עצור</button>
+        <button id="btnReset" class="btn">איפוס</button>
+      </div>
+
+      <div class="row" style="margin-top:8px;">
+        <div id="pillTarget" class="pill">יעד: לא הוגדר</div>
+        <div id="pillStatus" class="pill status warn">סטטוס: ממתין</div>
+      </div>
+
+      <div id="hint" class="hint">
+        טיפ: אם הדבקת קישור קצר (maps.app.goo.gl) ולא זוהו קואורדינטות, פתח את הקישור בגוגל מפות והעתק קואורדינטות בפורמט lat,lon.
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const R = 6371000;
+
+  const el = (id) => document.getElementById(id);
+
+  const ui = {
+    destInput: el('destInput'),
+    btnSet: el('btnSet'),
+    btnCompass: el('btnCompass'),
+    btnStart: el('btnStart'),
+    btnStop: el('btnStop'),
+    btnReset: el('btnReset'),
+
+    distance: el('distance'),
+    bearing: el('bearing'),
+    heading: el('heading'),
+    course: el('course'),
+    xtk: el('xtk'),
+    along: el('along'),
+    gs: el('gs'),
+    es: el('es'),
+    etaEff: el('etaEff'),
+    etaGs: el('etaGs'),
+    elapsed: el('elapsed'),
+    clock: el('clock'),
+    pillTarget: el('pillTarget'),
+    pillStatus: el('pillStatus'),
+
+    card: document.getElementById('card'),
+    courseGroup: document.getElementById('courseGroup'),
+    bearingGroup: document.getElementById('bearingGroup'),
+    cdiNeedle: document.getElementById('cdiNeedle'),
+    ticks: document.getElementById('ticks'),
+    labels: document.getElementById('labels'),
+  };
+
+  const state = {
+    dest: null,             // {lat, lon}
+    navActive: false,
+    start: null,            // {lat, lon, t}
+    lastPos: null,          // for computed speed fallback
+    pos: null,              // {lat, lon, t, speedMps, gpsHeading}
+    compassHeading: null,   // degrees
+    headingUsed: null,      // degrees
+    watchId: null,
+    orientationEnabled: false,
+    lastRender: 0,
+  };
+
+  function toRad(d){ return d * Math.PI / 180; }
+  function toDeg(r){ return r * 180 / Math.PI; }
+  function norm360(d){ d = d % 360; return d < 0 ? d + 360 : d; }
+
+  function haversine(a,b){
+    const p1 = toRad(a.lat), p2 = toRad(b.lat);
+    const dphi = toRad(b.lat - a.lat);
+    const dl = toRad(b.lon - a.lon);
+    const s = Math.sin(dphi/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+    return 2*R*Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  function bearing(a,b){
+    const p1 = toRad(a.lat), p2 = toRad(b.lat);
+    const dl = toRad(b.lon - a.lon);
+    const y = Math.sin(dl) * Math.cos(p2);
+    const x = Math.cos(p1)*Math.sin(p2) - Math.sin(p1)*Math.cos(p2)*Math.cos(dl);
+    return norm360(toDeg(Math.atan2(y,x)));
+  }
+
+  function crossTrackAndAlongTrack(start, dest, cur){
+    const d13 = haversine(start, cur) / R;
+    const th13 = toRad(bearing(start, cur));
+    const th12 = toRad(bearing(start, dest));
+
+    const xt = Math.asin(Math.sin(d13) * Math.sin(th13 - th12)) * R;
+
+    const cosArg = Math.cos(d13) / Math.max(1e-9, Math.cos(xt / R));
+    const at = Math.acos(Math.min(1, Math.max(-1, cosArg))) * R;
+
+    return { xt, at };
+  }
+
+  function fmtDist(m){
+    if (!isFinite(m)) return '--';
+    if (m < 1000) return `${Math.round(m)} מ'`;
+    return `${(m/1000).toFixed(2)} ק"מ`;
+  }
+  function fmtDeg(d){
+    if (!isFinite(d)) return '--';
+    return `${Math.round(norm360(d))}°`;
+  }
+  function fmtSpeed(mps){
+    if (!isFinite(mps)) return '--';
+    const kmh = mps * 3.6;
+    return `${kmh.toFixed(1)} קמ"ש`;
+  }
+  function fmtTimeSec(sec){
+    if (!isFinite(sec) || sec < 0) return '--';
+    const s = Math.floor(sec);
+    const h = Math.floor(s/3600);
+    const m = Math.floor((s%3600)/60);
+    const r = s%60;
+    const hh = String(h).padStart(2,'0');
+    const mm = String(m).padStart(2,'0');
+    const ss = String(r).padStart(2,'0');
+    return `${hh}:${mm}:${ss}`;
+  }
+
+  function updateStatus(text, kind){
+    ui.pillStatus.textContent = `סטטוס: ${text}`;
+    ui.pillStatus.classList.remove('good','bad','warn');
+    ui.pillStatus.classList.add(kind || 'warn');
+  }
+
+  function buildDial(){
+    // ticks every 5 deg, major every 30 deg
+    for (let deg=0; deg<360; deg+=5){
+      const major = (deg % 30 === 0);
+      const r1 = 170;
+      const r2 = major ? 145 : 155;
+
+      const a = toRad(deg - 90);
+      const x1 = Math.cos(a)*r1, y1 = Math.sin(a)*r1;
+      const x2 = Math.cos(a)*r2, y2 = Math.sin(a)*r2;
+
+      const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+      line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+      line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+      line.setAttribute('class', `tick ${major ? 'major' : 'minor'}`);
+      ui.ticks.appendChild(line);
+    }
+
+    // labels: N/E/S/W and 30deg numbers like HSI (3,6,9...33)
+    const labelDefs = [];
+    for (let deg=0; deg<360; deg+=30){
+      if (deg===0) labelDefs.push({deg, text:'N', cls:'big'});
+      else if (deg===90) labelDefs.push({deg, text:'E', cls:'big'});
+      else if (deg===180) labelDefs.push({deg, text:'S', cls:'big'});
+      else if (deg===270) labelDefs.push({deg, text:'W', cls:'big'});
+      else labelDefs.push({deg, text: String(deg/10), cls:'big'});
+    }
+
+    for (const d of labelDefs){
+      const a = toRad(d.deg - 90);
+      const r = 122;
+      const x = Math.cos(a)*r;
+      const y = Math.sin(a)*r;
+
+      const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+      t.setAttribute('x', x);
+      t.setAttribute('y', y + 6);
+      t.setAttribute('text-anchor','middle');
+      t.setAttribute('class', `label ${d.cls}`);
+      t.textContent = d.text;
+      ui.labels.appendChild(t);
+    }
+  }
+
+  function parseCoordsFromText(text){
+    const t = (text || '').trim();
+
+    // (lat, lon) or lat,lon
+    const m1 = t.match(/^\(?\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*\)?$/);
+    if (m1) return {lat: +m1[1], lon: +m1[2]};
+
+    // geo:lat,lon
+    const mGeo = t.match(/^geo:\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i);
+    if (mGeo) return {lat:+mGeo[1], lon:+mGeo[2]};
+
+    // Google maps patterns
+    const mAt = t.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/);
+    if (mAt) return {lat:+mAt[1], lon:+mAt[2]};
+
+    const mQ = t.match(/[?&](q|query)=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/i);
+    if (mQ) return {lat:+mQ[2], lon:+mQ[3]};
+
+    const mLL = t.match(/[?&](ll)=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/i);
+    if (mLL) return {lat:+mLL[2], lon:+mLL[3]};
+
+    const mBang = t.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+    if (mBang) return {lat:+mBang[1], lon:+mBang[2]};
+
+    return null;
+  }
+
+  async function tryResolveShortLink(url){
+    // best effort: follow redirects and parse final URL
+    try{
+      const res = await fetch(url, {redirect:'follow'});
+      const finalUrl = res.url || url;
+      return parseCoordsFromText(finalUrl);
+    }catch{
+      return null;
+    }
+  }
+
+  async function setDestination(){
+    const raw = ui.destInput.value.trim();
+    if (!raw){
+      updateStatus('הזן יעד', 'warn');
+      return;
+    }
+
+    let c = parseCoordsFromText(raw);
+    if (!c && /^https?:\/\//i.test(raw)){
+      c = await tryResolveShortLink(raw);
+    }
+
+    if (!c || !isFinite(c.lat) || !isFinite(c.lon)){
+      updateStatus('לא זוהו קואורדינטות', 'bad');
+      ui.pillTarget.textContent = `יעד: לא זוהה`;
+      return;
+    }
+
+    state.dest = c;
+    ui.pillTarget.textContent = `יעד: ${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`;
+    updateStatus('יעד נקבע', 'good');
+  }
+
+  async function ensureGeo(){
+    if (!('geolocation' in navigator)){
+      updateStatus('אין GPS בדפדפן הזה', 'bad');
+      return false;
+    }
+    return true;
+  }
+
+  function startWatch(){
+    if (state.watchId != null) return;
+
+    state.watchId = navigator.geolocation.watchPosition((pos) => {
+      const t = pos.timestamp || Date.now();
+      const lat = pos.coords.latitude;
+      const lon = pos.coords.longitude;
+
+      let speedMps = pos.coords.speed;
+      if (!isFinite(speedMps)){
+        // fallback compute from last point
+        if (state.lastPos){
+          const dt = (t - state.lastPos.t) / 1000;
+          if (dt > 0.2){
+            const d = haversine({lat:state.lastPos.lat, lon:state.lastPos.lon}, {lat, lon});
+            speedMps = d / dt;
+          }
+        }
+      }
+      const gpsHeading = pos.coords.heading;
+
+      state.pos = {lat, lon, t, speedMps: isFinite(speedMps) ? speedMps : null, gpsHeading: isFinite(gpsHeading) ? gpsHeading : null, acc: pos.coords.accuracy};
+      state.lastPos = {lat, lon, t};
+
+      if (state.navActive && !state.start){
+        // should not happen, but keep safe
+        state.start = {lat, lon, t: Date.now()};
+      }
+    }, (err) => {
+      updateStatus(`שגיאת GPS: ${err.message || err.code}`, 'bad');
+    }, {enableHighAccuracy:true, maximumAge:1000, timeout:10000});
+  }
+
+  function stopWatch(){
+    if (state.watchId != null){
+      navigator.geolocation.clearWatch(state.watchId);
+      state.watchId = null;
+    }
+  }
+
+  async function enableCompass(){
+    // iOS permission flow
+    try{
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
+        const p = await DeviceOrientationEvent.requestPermission();
+        if (p !== 'granted'){
+          updateStatus('מצפן לא אושר', 'warn');
+          return;
+        }
+      }
+      window.addEventListener('deviceorientationabsolute', onOrientation, true);
+      window.addEventListener('deviceorientation', onOrientation, true);
+      state.orientationEnabled = true;
+      updateStatus('מצפן פעיל', 'good');
+    }catch{
+      updateStatus('לא ניתן להפעיל מצפן', 'warn');
+    }
+  }
+
+  function onOrientation(e){
+    let hdg = null;
+
+    // iOS Safari
+    if (typeof e.webkitCompassHeading === 'number'){
+      hdg = e.webkitCompassHeading;
+    } else if (typeof e.alpha === 'number'){
+      // best effort: alpha is clockwise from north in many browsers when absolute
+      hdg = 360 - e.alpha;
+    }
+
+    // screen orientation compensation
+    const ang = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
+    if (isFinite(hdg)) hdg = norm360(hdg + ang);
+
+    if (isFinite(hdg)) state.compassHeading = hdg;
+  }
+
+  function startNav(){
+    if (!state.dest){
+      updateStatus('קבע יעד לפני התחלה', 'warn');
+      return;
+    }
+    if (!state.pos){
+      updateStatus('ממתין ל-GPS', 'warn');
+      return;
+    }
+    state.navActive = true;
+    state.start = {lat: state.pos.lat, lon: state.pos.lon, t: Date.now()};
+    updateStatus('ניווט פעיל', 'good');
+  }
+
+  function stopNav(){
+    state.navActive = false;
+    updateStatus('נעצר', 'warn');
+  }
+
+  function resetAll(){
+    state.navActive = false;
+    state.start = null;
+    state.dest = null;
+    ui.destInput.value = '';
+    ui.pillTarget.textContent = 'יעד: לא הוגדר';
+    updateStatus('ממתין', 'warn');
+
+    ui.distance.textContent = '--';
+    ui.bearing.textContent = '--';
+    ui.heading.textContent = '--';
+    ui.course.textContent = '--';
+    ui.xtk.textContent = '--';
+    ui.along.textContent = '--';
+    ui.gs.textContent = '--';
+    ui.es.textContent = '--';
+    ui.etaEff.textContent = '--';
+    ui.etaGs.textContent = '--';
+    ui.elapsed.textContent = '--';
+  }
+
+  function computeHeadingUsed(){
+    const p = state.pos;
+    const compass = state.compassHeading;
+    if (isFinite(compass)) return compass;
+
+    if (p && isFinite(p.gpsHeading) && isFinite(p.speedMps) && p.speedMps > 0.8) return norm360(p.gpsHeading);
+
+    return (isFinite(state.headingUsed) ? state.headingUsed : null);
+  }
+
+  function render(){
+    const now = Date.now();
+    if (now - state.lastRender < 60){
+      requestAnimationFrame(render);
+      return;
+    }
+    state.lastRender = now;
+
+    // clock
+    ui.clock.textContent = new Date().toLocaleTimeString('he-IL', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+
+    const p = state.pos;
+    const dest = state.dest;
+
+    let hdg = computeHeadingUsed();
+    if (isFinite(hdg)) state.headingUsed = hdg;
+
+    if (!p || !dest){
+      // keep dial with last heading if exists
+      if (isFinite(state.headingUsed)){
+        const cardRot = -state.headingUsed;
+        ui.card.setAttribute('transform', `rotate(${cardRot})`);
+      }
+      requestAnimationFrame(render);
+      return;
+    }
+
+    const cur = {lat:p.lat, lon:p.lon};
+    const distToDest = haversine(cur, dest);
+    const brg = bearing(cur, dest);
+
+    // start course line (fixed from start to dest)
+    let crs = null;
+    let xt = null, at = null, total = null;
+    if (state.start){
+      const s = {lat: state.start.lat, lon: state.start.lon};
+      crs = bearing(s, dest);
+      const out = crossTrackAndAlongTrack(s, dest, cur);
+      xt = out.xt;
+      at = out.at;
+      total = haversine(s, dest);
+    }
+
+    // speeds
+    const gsMps = isFinite(p.speedMps) ? p.speedMps : null;
+
+    let elapsedSec = null;
+    let effSpeedMps = null;
+    let alongStr = '--';
+    let xtkStr = '--';
+
+    if (state.navActive && state.start && isFinite(state.start.t)){
+      elapsedSec = (now - state.start.t) / 1000;
+      ui.elapsed.textContent = fmtTimeSec(elapsedSec);
+
+      if (isFinite(at) && isFinite(elapsedSec) && elapsedSec > 1){
+        const along = Math.max(0, Math.min(at, total || at));
+        effSpeedMps = along / elapsedSec;
+        alongStr = `${fmtDist(along)} / ${fmtDist(total || NaN)}`;
+      } else {
+        alongStr = '--';
+      }
+
+      if (isFinite(xt)){
+        const side = xt > 0 ? 'ימינה' : 'שמאלה';
+        xtkStr = `${fmtDist(Math.abs(xt))} ${side}`;
+      }
+    } else {
+      ui.elapsed.textContent = '--';
+    }
+
+    // ETAs
+    let etaEffSec = null;
+    let etaGsSec = null;
+
+    if (state.navActive && isFinite(effSpeedMps) && effSpeedMps > 0.5 && isFinite(total) && isFinite(at)){
+      const along = Math.max(0, Math.min(at, total));
+      const remain = Math.max(0, total - along);
+      etaEffSec = remain / effSpeedMps;
+    }
+    if (state.navActive && isFinite(gsMps) && gsMps > 0.5){
+      etaGsSec = distToDest / gsMps;
+    }
+
+    // update UI numbers
+    ui.distance.textContent = fmtDist(distToDest);
+    ui.bearing.textContent = fmtDeg(brg);
+    ui.heading.textContent = isFinite(hdg) ? fmtDeg(hdg) : '--';
+    ui.course.textContent = isFinite(crs) ? fmtDeg(crs) : '--';
+    ui.xtk.textContent = state.navActive ? xtkStr : '--';
+    ui.along.textContent = state.navActive ? alongStr : '--';
+    ui.gs.textContent = fmtSpeed(gsMps);
+    ui.es.textContent = fmtSpeed(effSpeedMps);
+    ui.etaEff.textContent = fmtTimeSec(etaEffSec);
+    ui.etaGs.textContent = fmtTimeSec(etaGsSec);
+
+    // dial transforms
+    if (!isFinite(hdg)) hdg = 0;
+
+    const cardRot = -hdg;
+    ui.card.setAttribute('transform', `rotate(${cardRot})`);
+
+    // bearing pointer relative to heading
+    const brgRel = norm360(brg - hdg);
+    ui.bearingGroup.setAttribute('transform', `rotate(${brgRel})`);
+
+    // course pointer and CDI
+    let crsRel = 0;
+    if (isFinite(crs)){
+      crsRel = norm360(crs - hdg);
+    }
+    ui.courseGroup.setAttribute('transform', `rotate(${crsRel})`);
+
+    // CDI deflection: map meters to pixels
+    const cdiMaxPx = 55;          // visual
+    const maxDefMeters = 120;     // scale
+    let dx = 0;
+    if (state.navActive && isFinite(xt)){
+      dx = Math.max(-1, Math.min(1, xt / maxDefMeters)) * cdiMaxPx;
+    }
+    ui.cdiNeedle.setAttribute('transform', `translate(${dx},0)`);
+
+    requestAnimationFrame(render);
+  }
+
+  // wire up
+  ui.btnSet.addEventListener('click', setDestination);
+
+  ui.btnCompass.addEventListener('click', enableCompass);
+
+  ui.btnStart.addEventListener('click', async () => {
+    const ok = await ensureGeo();
+    if (!ok) return;
+    startWatch();
+    // give GPS a moment, but allow immediate start if position already present
+    setTimeout(() => startNav(), 250);
+  });
+
+  ui.btnStop.addEventListener('click', stopNav);
+  ui.btnReset.addEventListener('click', resetAll);
+
+  // init
+  buildDial();
+  updateStatus('ממתין', 'warn');
+  ensureGeo().then(ok => { if (ok) startWatch(); });
+
+  // start render loop
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
